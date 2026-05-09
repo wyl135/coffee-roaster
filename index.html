@@ -1,0 +1,871 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>王较瘦咖啡烘豆机 - Web Serial 直连版</title>
+<style>
+:root{--bg:#0f0f1a;--card:#1a1a2e;--accent:#e94560;--accent2:#f5a623;--green:#4caf50;--blue:#2196f3;--text:#eee;--muted:#888;--border:#333}
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:'Segoe UI',system-ui,sans-serif;background:var(--bg);color:var(--text);min-height:100vh}
+.app{max-width:1200px;margin:0 auto;padding:12px}
+header{display:flex;justify-content:space-between;align-items:center;padding:12px 20px;background:var(--card);border-radius:12px;margin-bottom:12px}
+header h1{font-size:1.3em;color:#f5c518}
+.header-right{display:flex;gap:8px;align-items:center}
+.conn-dot{width:10px;height:10px;border-radius:50%;background:#666}
+.conn-dot.on{background:var(--green);box-shadow:0 0 8px var(--green)}
+.top-bar{display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap}
+.badge{background:var(--card);border-radius:8px;padding:8px 14px;font-size:0.85em;display:flex;align-items:center;gap:6px}
+.badge.charge{border:1px solid #8bc34a;color:#8bc34a}
+.badge.crack1{border:1px solid var(--accent2);color:var(--accent2)}
+.badge.crack2{border:1px solid var(--accent);color:var(--accent)}
+.badge.charge.hit{background:#1a3a0a}
+.badge.crack1.hit{background:#3a2a0a}
+.badge.crack2.hit{background:#3a0a0a}
+.badge.curve{border:1px solid var(--blue);color:var(--blue)}
+.badge.curve.on{background:#0a1a3a}
+.grid{display:grid;grid-template-columns:280px 1fr;gap:12px}
+@media(max-width:800px){.grid{grid-template-columns:1fr}}
+.card{background:var(--card);border-radius:12px;padding:16px;margin-bottom:12px}
+.card h2{font-size:0.95em;color:var(--accent);margin-bottom:12px;text-transform:uppercase;letter-spacing:1px}
+.temp-display{text-align:center;padding:10px 0}
+.temp-num{font-size:4em;font-weight:bold;color:var(--accent2);line-height:1}
+.temp-unit{font-size:1.2em;color:var(--muted)}
+.timer-display{text-align:center;font-size:2em;font-family:monospace;color:var(--green);margin:8px 0}
+.btn-row{display:flex;gap:8px;flex-wrap:wrap}
+.btn{padding:10px 18px;border:none;border-radius:8px;font-size:0.95em;cursor:pointer;font-weight:bold;transition:all .15s}
+.btn:hover{opacity:0.85;transform:translateY(-1px)}
+.btn:active{transform:translateY(0)}
+.btn-connect{background:var(--blue);color:#fff}
+.btn-disconnect{background:#666;color:#fff}
+.btn-start{background:var(--green);color:#fff}
+.btn-stop{background:var(--accent);color:#fff}
+.btn-export{background:#555;color:#fff}
+.btn-curve{background:#9c27b0;color:#fff}
+.btn-curve-off{background:#555;color:#fff}
+.btn-settings{background:#444;color:var(--text)}
+input[type=number],select{background:#222;color:var(--text);border:1px solid var(--border);border-radius:6px;padding:6px 10px;font-size:0.9em}
+input[type=number]{width:80px}
+select{width:100%}
+textarea{background:#222;color:var(--text);border:1px solid var(--border);border-radius:6px;padding:6px;font-size:0.85em;font-family:monospace;width:100%}
+.chart-box{position:relative;height:420px}
+canvas#chart{width:100%;height:100%;border-radius:8px}
+.toast{position:fixed;top:20px;right:20px;background:var(--accent);color:#fff;padding:12px 20px;border-radius:8px;font-weight:bold;opacity:0;transition:opacity .3s;z-index:100}
+.toast.show{opacity:1}
+.warn{background:var(--card);border:1px solid var(--accent2);border-radius:8px;padding:12px;margin-bottom:12px;color:var(--accent2)}
+.s-item{margin-bottom:8px}
+.s-item label{display:block;font-size:0.85em;color:var(--muted);margin-bottom:4px}
+.settings-panel{background:var(--card);border-radius:12px;padding:16px;margin-bottom:12px;display:none}
+.settings-panel.open{display:block}
+.settings-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
+@media(max-width:600px){.settings-grid{grid-template-columns:1fr}}
+.settings-group{grid-column:1/-1;border-top:1px solid var(--border);padding-top:12px;margin-top:4px}
+.settings-group-title{font-size:0.9em;font-weight:bold;margin-bottom:10px}
+.settings-group.pv .settings-group-title{color:var(--accent2)}
+.settings-group.sv .settings-group-title{color:var(--accent)}
+.settings-group.roast .settings-group-title{color:var(--green)}
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <h1>☕ 王较瘦咖啡烘豆机 <span style="font-size:0.65em;opacity:0.75">v3.1 Web Serial</span></h1>
+    <div class="header-right">
+      <span id="connLabel" style="font-size:0.85em;color:var(--muted)">未连接</span>
+      <div class="conn-dot" id="connDot"></div>
+    </div>
+  </header>
+
+  <div class="warn" id="browserWarn" style="display:none">
+    ⚠️ 当前浏览器不支持 Web Serial API，请使用 Chrome 或 Edge 浏览器打开此页面。
+  </div>
+
+  <div class="top-bar">
+    <div class="badge charge" id="badgeCharge">🫘 投豆温 <span id="chargeTemp">200</span>°C</div>
+    <div class="badge crack1" id="badgeCrack1">🔥 一爆 <span id="crack1Temp">196</span>°C</div>
+    <div class="badge crack2" id="badgeCrack2">🔥🔥 二爆 <span id="crack2Temp">224</span>°C</div>
+    <div class="badge" id="badgePoints">📊 数据点: 0</div>
+    <div class="badge curve" id="badgeCurve" style="display:none">📈 曲线追踪</div>
+  </div>
+
+  <button class="btn btn-settings" onclick="toggleSettings()" style="margin-bottom:12px">⚙ 参数设置</button>
+  
+  <div class="settings-panel" id="settingsPanel">
+    <div class="settings-grid">
+      <div class="s-item"><label>波特率</label><input type="number" id="sBaud" value="9600"></div>
+      <div class="s-item"><label>小数位</label><input type="number" id="sDec" value="0" min="0" max="5"></div>
+      
+      <div class="settings-group pv">
+        <div class="settings-group-title">📊 PV (当前温度)</div>
+      </div>
+      <div class="s-item"><label>设备号</label><input type="number" id="sPvAddr" value="1" min="1" max="247"></div>
+      <div class="s-item"><label>寄存器地址</label><input type="number" id="sPvReg" value="0" min="0"></div>
+      
+      <div class="settings-group sv">
+        <div class="settings-group-title">🎯 SV (目标温度)</div>
+      </div>
+      <div class="s-item"><label>设备号</label><input type="number" id="sSvAddr" value="1" min="1" max="247"></div>
+      <div class="s-item"><label>寄存器地址</label><input type="number" id="sSvReg" value="100" min="0"></div>
+      
+      <div class="settings-group roast">
+        <div class="settings-group-title">☕ 烘焙参数</div>
+      </div>
+      <div class="s-item"><label>投豆温(°C)</label><input type="number" id="sCharge" value="200"></div>
+      <div class="s-item"><label>一爆温度(°C)</label><input type="number" id="sC1" value="196"></div>
+      <div class="s-item"><label>二爆温度(°C)</label><input type="number" id="sC2" value="224"></div>
+    </div>
+    <button class="btn btn-start" onclick="applySettings()" style="margin-top:12px">应用设置</button>
+  </div>
+
+  <div class="grid">
+    <div>
+      <div class="card">
+        <h2>温度监控</h2>
+        <div class="temp-display">
+          <span class="temp-num" id="tempVal">--</span>
+          <span class="temp-unit">°C</span>
+        </div>
+        <div style="margin-top:4px;color:var(--muted);font-size:0.9em">目标: <span id="svVal">0</span>°C</div>
+        <div class="timer-display" id="timerVal">00:00</div>
+      </div>
+      <div class="card">
+        <h2>PID 控温</h2>
+        <div style="margin-bottom:6px"><label>目标温度(SV)</label> <input type="number" id="sSV" value="0"></div>
+        <div class="btn-row">
+          <button class="btn btn-start" onclick="setSV()">设定温度</button>
+          <button class="btn btn-disconnect" onclick="setSV0()">关闭输出</button>
+        </div>
+      </div>
+      <div class="card">
+        <h2>🎯 烘豆曲线</h2>
+        <div class="s-item">
+          <label>选择曲线</label>
+          <select id="selProfile" onchange="loadProfile()">
+            <option value="">-- 选择 --</option>
+            <option value="light">浅烘焙 (Light)</option>
+            <option value="medium">中烘焙 (Medium)</option>
+            <option value="dark">深烘焙 (Dark)</option>
+            <option value="custom">自定义</option>
+          </select>
+        </div>
+        <div id="curveEditor" style="display:none;margin-bottom:8px">
+          <label style="font-size:0.8em;color:var(--muted)">编辑曲线点 (秒,温度; 用分号分隔)</label>
+          <textarea id="curvePoints" rows="3" oninput="parseCurveEditor()"></textarea>
+        </div>
+        <div id="curveInfo" style="font-size:0.85em;color:var(--muted);margin-bottom:8px"></div>
+        <div class="btn-row">
+          <button class="btn btn-curve" id="btnCurveOn" onclick="enableCurve()">启用曲线</button>
+          <button class="btn btn-curve-off" id="btnCurveOff" onclick="disableCurve()" style="display:none">停用曲线</button>
+        </div>
+      </div>
+      <div class="card">
+        <h2>操作</h2>
+        <div class="btn-row">
+          <button class="btn btn-connect" id="btnConn" onclick="doConnect()">连接串口</button>
+          <button class="btn btn-disconnect" onclick="doDisconnect()">断开</button>
+        </div>
+        <div class="btn-row" style="margin-top:8px">
+          <button class="btn btn-start" id="btnRoast" onclick="toggleRoast()">开始烘焙</button>
+          <button class="btn btn-export" onclick="doExport()">导出CSV</button>
+        </div>
+      </div>
+      <div class="card">
+        <h2>烘焙记录</h2>
+        <div id="histBox"><span style="color:var(--muted);font-size:0.85em">暂无记录</span></div>
+      </div>
+    </div>
+    <div>
+      <div class="card">
+        <h2>烘焙曲线</h2>
+        <div class="chart-box"><canvas id="chart"></canvas></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+// ===== Web Serial API - Modbus RTU for S10K PID =====
+// CH340 USB-RS485 → 华控 S10K PID Controller
+
+let port = null;
+let reader = null;
+let writer = null;
+let connected = false;
+let roasting = false;
+let startTime = null;
+let curveData = [];
+let targetCurve = [];
+let crack1Hit = false, crack2Hit = false, chargeHit = false;
+let crack1T = 196, crack2T = 224, chargeT = 200;
+let pollTimer = null;
+let curveEnabled = false;
+let decimals = 0;
+
+// Modbus config (S10K)
+const MODBUS = {
+  pvAddr: 1,
+  pvReg: 0,
+  svAddr: 1,
+  svReg: 100,
+  baudRate: 9600
+};
+
+// Built-in roast profiles
+const PROFILES = {
+  light: {
+    name: "浅烘焙 (Light)",
+    points: [[0,150],[60,160],[120,175],[180,190],[240,200],[300,205],[360,210],[420,215],[480,218],[540,220],[600,222],[660,224],[661,0],[960,0]]
+  },
+  medium: {
+    name: "中烘焙 (Medium)",
+    points: [[0,150],[60,165],[120,180],[180,196],[240,205],[300,210],[360,215],[420,220],[480,224],[540,228],[600,230],[660,232],[661,0],[960,0]]
+  },
+  dark: {
+    name: "深烘焙 (Dark)",
+    points: [[0,155],[60,170],[120,185],[180,200],[240,210],[300,218],[360,224],[420,230],[480,235],[540,238],[600,240],[660,242],[661,0],[960,0]]
+  },
+  custom: {
+    name: "自定义",
+    points: [[0,150],[60,165],[120,180],[180,196],[300,210],[420,220],[540,228],[660,232],[661,0],[960,0]]
+  }
+};
+
+// Check browser support
+if (!('serial' in navigator)) {
+  document.getElementById('browserWarn').style.display = 'block';
+  document.getElementById('btnConn').disabled = true;
+}
+
+// ===== CRC16 Modbus =====
+function crc16(data) {
+  let crc = 0xFFFF;
+  for (let i = 0; i < data.length; i++) {
+    crc ^= data[i];
+    for (let j = 0; j < 8; j++) {
+      if (crc & 1) {
+        crc = (crc >> 1) ^ 0xA001;
+      } else {
+        crc >>= 1;
+      }
+    }
+  }
+  return [(crc & 0xFF), ((crc >> 8) & 0xFF)];
+}
+
+// ===== Modbus RTU Commands =====
+async function readPV() {
+  if (!writer || !reader) return null;
+  
+  const req = [MODBUS.pvAddr, 0x03, (MODBUS.pvReg >> 8) & 0xFF, MODBUS.pvReg & 0xFF, 0x00, 0x01];
+  const crc = crc16(req);
+  req.push(crc[0], crc[1]);
+  
+  try {
+    await writer.write(new Uint8Array(req));
+    await new Promise(r => setTimeout(r, 100));
+    
+    const { value } = await reader.read();
+    if (value && value.length >= 5) {
+      const temp = (value[3] << 8) | value[4];
+      return temp;
+    }
+  } catch (e) {
+    console.error('Read error:', e);
+  }
+  return null;
+}
+
+async function writeSV(value) {
+  if (!writer) return false;
+  
+  const req = [MODBUS.svAddr, 0x06, (MODBUS.svReg >> 8) & 0xFF, MODBUS.svReg & 0xFF, 
+               (value >> 8) & 0xFF, value & 0xFF];
+  const crc = crc16(req);
+  req.push(crc[0], crc[1]);
+  
+  try {
+    await writer.write(new Uint8Array(req));
+    return true;
+  } catch (e) {
+    console.error('Write error:', e);
+    return false;
+  }
+}
+
+// ===== Connect / Disconnect =====
+async function doConnect() {
+  if (!('serial' in navigator)) {
+    toast('❌ 浏览器不支持 Web Serial API');
+    return;
+  }
+  
+  try {
+    port = await navigator.serial.requestPort();
+    await port.open({
+      baudRate: MODBUS.baudRate,
+      dataBits: 8,
+      stopBits: 1,
+      parity: 'none'
+    });
+    
+    reader = port.readable.getReader();
+    writer = port.writable.getWriter();
+    
+    connected = true;
+    updateConnUI(true);
+    toast('✅ 串口已连接');
+    startPolling();
+    
+  } catch (e) {
+    toast('❌ 连接失败: ' + e.message);
+    console.error(e);
+  }
+}
+
+async function doDisconnect() {
+  if (writer) {
+    await writeSV(0);
+    document.getElementById('svVal').textContent = '0';
+  }
+  
+  try {
+    if (reader) {
+      reader.cancel();
+      reader.releaseLock();
+      reader = null;
+    }
+    if (writer) {
+      writer.releaseLock();
+      writer = null;
+    }
+    if (port) {
+      await port.close();
+      port = null;
+    }
+  } catch (e) {
+    console.error('Disconnect error:', e);
+  }
+  
+  connected = false;
+  roasting = false;
+  updateConnUI(false);
+  document.getElementById('btnRoast').textContent = '开始烘焙';
+  document.getElementById('btnRoast').className = 'btn btn-start';
+  toast('已断开');
+}
+
+function updateConnUI(on) {
+  document.getElementById('connDot').className = 'conn-dot' + (on ? ' on' : '');
+  document.getElementById('connLabel').textContent = on ? '已连接' : '未连接';
+  document.getElementById('connLabel').style.color = on ? 'var(--green)' : 'var(--muted)';
+}
+
+// ===== SV Control =====
+async function setSV() {
+  const v = parseInt(document.getElementById('sSV').value) || 0;
+  if (!connected) { toast('❌ 请先连接串口'); return; }
+  
+  const ok = await writeSV(v);
+  if (ok) {
+    document.getElementById('svVal').textContent = v;
+    toast('✅ SV 设定为 ' + v + '°C');
+  } else {
+    toast('❌ 写入失败');
+  }
+}
+
+async function setSV0() {
+  if (!connected) { toast('❌ 请先连接串口'); return; }
+  const ok = await writeSV(0);
+  if (ok) {
+    document.getElementById('sSV').value = 0;
+    document.getElementById('svVal').textContent = '0';
+    toast('✅ PID 输出已关闭');
+  }
+}
+
+// ===== Settings Panel =====
+function toggleSettings() {
+  document.getElementById('settingsPanel').classList.toggle('open');
+}
+
+function applySettings() {
+  // Modbus settings
+  MODBUS.baudRate = parseInt(document.getElementById('sBaud').value) || 9600;
+  MODBUS.pvAddr = parseInt(document.getElementById('sPvAddr').value) || 1;
+  MODBUS.pvReg = parseInt(document.getElementById('sPvReg').value) || 0;
+  MODBUS.svAddr = parseInt(document.getElementById('sSvAddr').value) || 1;
+  MODBUS.svReg = parseInt(document.getElementById('sSvReg').value) || 100;
+  decimals = parseInt(document.getElementById('sDec').value) || 0;
+  
+  // Roast parameters
+  chargeT = parseInt(document.getElementById('sCharge').value) || 200;
+  crack1T = parseInt(document.getElementById('sC1').value) || 196;
+  crack2T = parseInt(document.getElementById('sC2').value) || 224;
+  
+  // Update UI
+  document.getElementById('chargeTemp').textContent = chargeT;
+  document.getElementById('crack1Temp').textContent = crack1T;
+  document.getElementById('crack2Temp').textContent = crack2T;
+  updateChargeUI();
+  
+  // Save to localStorage
+  localStorage.setItem('roasterSettings', JSON.stringify({
+    baudRate: MODBUS.baudRate,
+    pvAddr: MODBUS.pvAddr,
+    pvReg: MODBUS.pvReg,
+    svAddr: MODBUS.svAddr,
+    svReg: MODBUS.svReg,
+    decimals: decimals,
+    chargeT: chargeT,
+    crack1T: crack1T,
+    crack2T: crack2T
+  }));
+  
+  toast('✅ 设置已保存');
+  drawChart();
+}
+
+function loadSettings() {
+  const saved = localStorage.getItem('roasterSettings');
+  if (saved) {
+    try {
+      const s = JSON.parse(saved);
+      MODBUS.baudRate = s.baudRate || 9600;
+      MODBUS.pvAddr = s.pvAddr || 1;
+      MODBUS.pvReg = s.pvReg || 0;
+      MODBUS.svAddr = s.svAddr || 1;
+      MODBUS.svReg = s.svReg || 100;
+      decimals = s.decimals || 0;
+      chargeT = s.chargeT || 200;
+      crack1T = s.crack1T || 196;
+      crack2T = s.crack2T || 224;
+      
+      // Update form
+      document.getElementById('sBaud').value = MODBUS.baudRate;
+      document.getElementById('sPvAddr').value = MODBUS.pvAddr;
+      document.getElementById('sPvReg').value = MODBUS.pvReg;
+      document.getElementById('sSvAddr').value = MODBUS.svAddr;
+      document.getElementById('sSvReg').value = MODBUS.svReg;
+      document.getElementById('sDec').value = decimals;
+      document.getElementById('sCharge').value = chargeT;
+      document.getElementById('sC1').value = crack1T;
+      document.getElementById('sC2').value = crack2T;
+      
+      // Update display
+      document.getElementById('chargeTemp').textContent = chargeT;
+      document.getElementById('crack1Temp').textContent = crack1T;
+      document.getElementById('crack2Temp').textContent = crack2T;
+    } catch (e) {
+      console.error('Load settings error:', e);
+    }
+  }
+}
+
+// ===== Curve Tracking =====
+function loadProfile() {
+  const key = document.getElementById('selProfile').value;
+  const editor = document.getElementById('curveEditor');
+  const info = document.getElementById('curveInfo');
+  
+  if (!key) {
+    editor.style.display = 'none';
+    info.textContent = '';
+    targetCurve = [];
+    drawChart();
+    return;
+  }
+  
+  const prof = PROFILES[key];
+  if (key === 'custom') {
+    editor.style.display = 'block';
+    document.getElementById('curvePoints').value = prof.points.map(p => p[0] + ',' + p[1]).join(';');
+    parseCurveEditor();
+  } else {
+    editor.style.display = 'none';
+    targetCurve = prof.points.map(p => ({t: p[0], v: p[1]}));
+    info.textContent = prof.name + ': ' + prof.points.slice(0, -2).map(p => p[1] + '°@' + fmtTime(p[0])).join(' → ');
+    drawChart();
+  }
+}
+
+function parseCurveEditor() {
+  const txt = document.getElementById('curvePoints').value.trim();
+  const info = document.getElementById('curveInfo');
+  try {
+    const pts = txt.split(';').map(s => {
+      const parts = s.trim().split(',');
+      return {t: parseInt(parts[0]), v: parseInt(parts[1])};
+    }).sort((a,b) => a.t - b.t);
+    targetCurve = pts;
+    info.textContent = '自定义: ' + pts.slice(0, -2).map(p => p.v + '°@' + fmtTime(p.t)).join(' → ');
+    drawChart();
+  } catch(e) {
+    info.textContent = '格式错误，请用: 秒,温度;秒,温度';
+  }
+}
+
+async function enableCurve() {
+  if (!targetCurve.length) { toast('❌ 请先选择曲线'); return; }
+  curveEnabled = true;
+  document.getElementById('btnCurveOn').style.display = 'none';
+  document.getElementById('btnCurveOff').style.display = 'inline-block';
+  document.getElementById('badgeCurve').style.display = 'flex';
+  document.getElementById('badgeCurve').className = 'badge curve on';
+  toast('✅ 曲线追踪已启用');
+}
+
+function disableCurve() {
+  curveEnabled = false;
+  document.getElementById('btnCurveOn').style.display = 'inline-block';
+  document.getElementById('btnCurveOff').style.display = 'none';
+  document.getElementById('badgeCurve').className = 'badge curve';
+  toast('曲线追踪已停用');
+}
+
+// Get target temperature from curve at given elapsed time
+function getCurveTarget(elapsed) {
+  if (!targetCurve.length) return null;
+  
+  const activePts = targetCurve.filter(p => p.v > 0);
+  if (!activePts.length) return null;
+  
+  if (elapsed <= activePts[0].t) return activePts[0].v;
+  if (elapsed >= activePts[activePts.length - 1].t) return activePts[activePts.length - 1].v;
+  
+  for (let i = 1; i < activePts.length; i++) {
+    if (elapsed <= activePts[i].t) {
+      const t0 = activePts[i-1].t, v0 = activePts[i-1].v;
+      const t1 = activePts[i].t, v1 = activePts[i].v;
+      const ratio = (elapsed - t0) / (t1 - t0);
+      return Math.round(v0 + ratio * (v1 - v0));
+    }
+  }
+  return null;
+}
+
+// ===== Roast Control =====
+function toggleRoast() {
+  if (!connected) { toast('❌ 请先连接串口'); return; }
+  
+  if (!roasting) {
+    roasting = true;
+    startTime = Date.now();
+    curveData = [];
+    crack1Hit = false;
+    crack2Hit = false;
+    chargeHit = false;
+    document.getElementById('timerVal').textContent = '00:00';
+    document.getElementById('btnRoast').textContent = '结束烘焙';
+    document.getElementById('btnRoast').className = 'btn btn-stop';
+    toast('🔥 烘焙开始');
+  } else {
+    roasting = false;
+    writeSV(0);
+    document.getElementById('btnRoast').textContent = '开始烘焙';
+    document.getElementById('btnRoast').className = 'btn btn-start';
+    document.getElementById('svVal').textContent = '0';
+    toast('⏹ 烘焙结束');
+    saveHistory();
+  }
+}
+
+// ===== Data Polling =====
+function startPolling() {
+  pollTimer = setInterval(poll, 1000);
+}
+
+async function poll() {
+  if (!connected) return;
+  
+  const temp = await readPV();
+  if (temp !== null) {
+    const cappedTemp = Math.min(temp, 250);
+    document.getElementById('tempVal').textContent = cappedTemp;
+    
+    if (roasting) {
+      const elapsed = (Date.now() - startTime) / 1000;
+      document.getElementById('timerVal').textContent = fmtTime(elapsed);
+      curveData.push({ t: elapsed, v: cappedTemp });
+      document.getElementById('badgePoints').textContent = '📊 数据点: ' + curveData.length;
+      
+      // Curve tracking
+      if (curveEnabled && targetCurve.length) {
+        const target = getCurveTarget(elapsed);
+        if (target !== null && target > 0) {
+          const ok = await writeSV(target);
+          if (ok) {
+            document.getElementById('svVal').textContent = target;
+            document.getElementById('sSV').value = target;
+          }
+        }
+      }
+      
+      // Check milestones
+      if (!chargeHit && cappedTemp >= chargeT) {
+        chargeHit = true;
+        toast('🫘 达到投豆温！');
+        updateChargeUI();
+      }
+      if (!crack1Hit && cappedTemp >= crack1T) {
+        crack1Hit = true;
+        toast('🔥 一爆开始！');
+        updateCrackUI();
+      }
+      if (!crack2Hit && cappedTemp >= crack2T) {
+        crack2Hit = true;
+        toast('🔥🔥 二爆开始！');
+        updateCrackUI();
+      }
+    }
+    
+    drawChart();
+  }
+}
+
+function fmtTime(s) {
+  const m = Math.floor(s / 60);
+  const sec = Math.floor(s % 60);
+  return String(m).padStart(2, '0') + ':' + String(sec).padStart(2, '0');
+}
+
+function updateChargeUI() {
+  const b = document.getElementById('badgeCharge');
+  if (chargeHit) {
+    b.className = 'badge charge hit';
+    b.innerHTML = '🫘 投豆温 ✅ <span>' + chargeT + '</span>°C';
+  }
+}
+
+function updateCrackUI() {
+  const b1 = document.getElementById('badgeCrack1');
+  const b2 = document.getElementById('badgeCrack2');
+  if (crack1Hit) {
+    b1.className = 'badge crack1 hit';
+    b1.innerHTML = '🔥 一爆 ✅ <span>' + crack1T + '</span>°C';
+  }
+  if (crack2Hit) {
+    b2.className = 'badge crack2 hit';
+    b2.innerHTML = '🔥🔥 二爆 ✅ <span>' + crack2T + '</span>°C';
+  }
+}
+
+// ===== Chart Drawing =====
+function drawChart() {
+  const cvs = document.getElementById('chart');
+  const ctx = cvs.getContext('2d');
+  const dpr = window.devicePixelRatio || 1;
+  const rect = cvs.getBoundingClientRect();
+  cvs.width = rect.width * dpr;
+  cvs.height = rect.height * dpr;
+  ctx.scale(dpr, dpr);
+  const W = rect.width, H = rect.height;
+  const pad = { top: 20, right: 60, bottom: 30, left: 50 };
+  const gW = W - pad.left - pad.right;
+  const gH = H - pad.top - pad.bottom;
+
+  ctx.fillStyle = '#111';
+  ctx.fillRect(0, 0, W, H);
+
+  let allTemps = [];
+  let maxS = 60;
+  
+  if (curveData.length) {
+    const activeData = curveData.filter(d => d.v > 0);
+    if (activeData.length) {
+      allTemps = activeData.map(d => d.v);
+      maxS = Math.max(maxS, activeData[activeData.length - 1].t);
+    }
+  }
+  
+  if (targetCurve.length) {
+    const activeTarget = targetCurve.filter(p => p.v > 0);
+    if (activeTarget.length) {
+      allTemps = allTemps.concat(activeTarget.map(p => p.v));
+      maxS = Math.max(maxS, activeTarget[activeTarget.length - 1].t);
+    }
+  }
+
+  if (!curveData.length && !targetCurve.length) {
+    ctx.fillStyle = '#555';
+    ctx.font = '16px system-ui';
+    ctx.textAlign = 'center';
+    ctx.fillText('等待烘焙数据...', W / 2, H / 2);
+    return;
+  }
+
+  const minT = allTemps.length ? Math.min(chargeT - 30, Math.min(...allTemps) - 10) : 100;
+  const maxT = allTemps.length ? Math.max(chargeT + 20, crack2T + 20, Math.max(...allTemps) + 10) : 250;
+  const tRange = maxT - minT || 1;
+  const sRange = maxS || 1;
+
+  const xOf = s => pad.left + gW * s / sRange;
+  const yOf = t => pad.top + gH * (1 - (t - minT) / tRange);
+
+  // Grid
+  ctx.strokeStyle = '#222';
+  ctx.lineWidth = 1;
+  ctx.font = '11px system-ui';
+  ctx.fillStyle = '#666';
+  ctx.textAlign = 'right';
+
+  for (let t = Math.ceil(minT / 10) * 10; t <= maxT; t += 20) {
+    const y = yOf(t);
+    ctx.beginPath(); ctx.moveTo(pad.left, y); ctx.lineTo(W - pad.right, y); ctx.stroke();
+    ctx.fillText(t + '°', pad.left - 6, y + 4);
+  }
+
+  ctx.textAlign = 'center';
+  for (let s = 0; s <= maxS; s += 60) {
+    const x = xOf(s);
+    ctx.beginPath(); ctx.moveTo(x, pad.top); ctx.lineTo(x, H - pad.bottom); ctx.stroke();
+    ctx.fillText(fmtTime(s), x, H - pad.bottom + 16);
+  }
+
+  // Milestone lines
+  ctx.setLineDash([6, 4]);
+  ctx.lineWidth = 1.5;
+  
+  ctx.strokeStyle = '#8bc34a';
+  ctx.beginPath(); ctx.moveTo(pad.left, yOf(chargeT)); ctx.lineTo(W - pad.right, yOf(chargeT)); ctx.stroke();
+  ctx.fillStyle = '#8bc34a';
+  ctx.textAlign = 'left';
+  ctx.fillText('投豆', W - pad.right + 4, yOf(chargeT) + 4);
+
+  ctx.strokeStyle = '#f5a623';
+  ctx.beginPath(); ctx.moveTo(pad.left, yOf(crack1T)); ctx.lineTo(W - pad.right, yOf(crack1T)); ctx.stroke();
+  ctx.fillStyle = '#f5a623';
+  ctx.fillText('一爆', W - pad.right + 4, yOf(crack1T) + 4);
+
+  ctx.strokeStyle = '#e94560';
+  ctx.beginPath(); ctx.moveTo(pad.left, yOf(crack2T)); ctx.lineTo(W - pad.right, yOf(crack2T)); ctx.stroke();
+  ctx.fillStyle = '#e94560';
+  ctx.fillText('二爆', W - pad.right + 4, yOf(crack2T) + 4);
+
+  ctx.setLineDash([]);
+
+  // Draw target curve
+  if (targetCurve.length) {
+    const activeTarget = targetCurve.filter(p => p.v > 0);
+    if (activeTarget.length >= 2) {
+      ctx.strokeStyle = 'rgba(156,39,176,0.6)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      activeTarget.forEach((p, i) => {
+        const x = xOf(p.t), y = yOf(p.v);
+        i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+  }
+
+  // Draw actual curve
+  if (curveData.length) {
+    const activeData = curveData.filter(d => d.v > 0);
+    if (activeData.length >= 2) {
+      ctx.strokeStyle = '#4fc3f7';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      activeData.forEach((d, i) => {
+        const x = xOf(d.t), y = yOf(d.v);
+        i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+
+      const grad = ctx.createLinearGradient(0, pad.top, 0, H - pad.bottom);
+      grad.addColorStop(0, 'rgba(79,195,247,0.15)');
+      grad.addColorStop(1, 'rgba(79,195,247,0)');
+      ctx.lineTo(xOf(activeData[activeData.length - 1].t), H - pad.bottom);
+      ctx.lineTo(xOf(activeData[0].t), H - pad.bottom);
+      ctx.closePath();
+      ctx.fillStyle = grad;
+      ctx.fill();
+    }
+
+    const last = curveData[curveData.length - 1];
+    if (last.v > 0) {
+      const lx = xOf(last.t), ly = yOf(last.v);
+      ctx.beginPath();
+      ctx.arc(lx, ly, 5, 0, Math.PI * 2);
+      ctx.fillStyle = '#4fc3f7';
+      ctx.fill();
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+  }
+}
+
+// ===== Export =====
+function doExport() {
+  if (!curveData.length) { toast('❌ 无数据可导出'); return; }
+  
+  let csv = '时间(秒),温度(°C)\n';
+  curveData.forEach(d => {
+    csv += d.t.toFixed(1) + ',' + d.v + '\n';
+  });
+  
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'roast_' + new Date().toISOString().slice(0, 10) + '.csv';
+  a.click();
+  URL.revokeObjectURL(url);
+  toast('📥 CSV 已导出');
+}
+
+// ===== History (localStorage) =====
+function saveHistory() {
+  if (!curveData.length) return;
+  const hist = JSON.parse(localStorage.getItem('roastHist') || '[]');
+  hist.push({
+    date: new Date().toLocaleString(),
+    duration: curveData.length ? curveData[curveData.length - 1].t : 0,
+    maxTemp: Math.max(...curveData.map(d => d.v)),
+    charge: chargeHit,
+    crack1: crack1Hit,
+    crack2: crack2Hit
+  });
+  localStorage.setItem('roastHist', JSON.stringify(hist.slice(-20)));
+  loadHistory();
+}
+
+function loadHistory() {
+  const hist = JSON.parse(localStorage.getItem('roastHist') || '[]');
+  const box = document.getElementById('histBox');
+  if (!hist.length) {
+    box.innerHTML = '<span style="color:var(--muted);font-size:0.85em">暂无记录</span>';
+    return;
+  }
+  let h = '<table style="width:100%;font-size:0.85em;border-collapse:collapse">';
+  h += '<tr><th style="text-align:left;color:var(--muted);padding:4px">日期</th><th style="color:var(--muted)">时长</th><th style="color:var(--muted)">最高温</th></tr>';
+  hist.slice().reverse().forEach(r => {
+    h += '<tr><td style="padding:4px;border-bottom:1px solid #222">' + r.date + '</td>';
+    h += '<td style="padding:4px;border-bottom:1px solid #222">' + fmtTime(r.duration) + '</td>';
+    h += '<td style="padding:4px;border-bottom:1px solid #222">' + r.maxTemp + '°C</td></tr>';
+  });
+  h += '</table>';
+  box.innerHTML = h;
+}
+
+// ===== Toast =====
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  setTimeout(() => el.classList.remove('show'), 2500);
+}
+
+// ===== Init =====
+loadSettings();
+loadHistory();
+drawChart();
+window.addEventListener('resize', drawChart);
+</script>
+</body>
+</html>
